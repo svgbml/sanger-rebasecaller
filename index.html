@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanger Rebasecaller</title>
+<link rel="icon" href="data:,">
+<style>
+/* Petrol frame, white work surface; mint = called, amber = check this. The dye colours stay reserved for
+   the trace. Light only, because the standard dye colours include black for G.
+   Bahnschrift/DIN: the lettering on lab instruments and plates. */
+:root { --petrol:#103840; --petrol-2:#1b4d57; --mint:#8fd6c4; --amber:#f2a93b; --amber-ink:#8a4b00; --amber-wash:#fdeccb;
+  --ink:#13262c; --dim:#4d626a; --mist:#eef3f3; --rule:#cbd6d8; --teal:#0b6170; --din:Bahnschrift,"DIN Alternate","Roboto Condensed","Segoe UI",sans-serif; color-scheme:light }
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:#fff; font:15px/1.5 "Segoe UI",system-ui,sans-serif }
+[hidden] { display:none !important }
+h1, h2, .tab, .num { font-family:var(--din) }
+h1 { font-size:1.45rem; line-height:1.1; margin:0; font-weight:600 }
+h2 { font-size:1.5rem; line-height:1.2; margin:0; font-weight:600; overflow-wrap:anywhere }
+p { margin:0; max-width:70ch }
+button, .file, select { font:inherit; min-height:44px; padding:.35rem .9rem; border:1px solid var(--rule); border-radius:4px; background:#fff; color:var(--ink); cursor:pointer }
+button:hover, select:hover { background:var(--mist); border-color:var(--teal) }
+button:active { background:#d5e3e5 }
+button:disabled { color:#5d7077; background:var(--mist); border-style:dashed; cursor:not-allowed }
+.act { background:var(--teal); border-color:var(--teal); color:#fff }
+.act:hover { background:#084a56 }
+:focus-visible, .file:focus-within { outline:3px solid #c66a00; outline-offset:2px }
+.row { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center }
+.dim { color:var(--dim) }
+
+/* side: plate and samples */
+#side { background:var(--petrol); color:#fff; padding:1.1rem 1rem; display:flex; flex-direction:column; gap:1rem; min-width:0 }
+#side :focus-visible, #side .file:focus-within { outline-color:var(--amber) }
+#side .file { background:var(--mint); border-color:var(--mint); color:var(--petrol); font-weight:600; display:flex; align-items:center; justify-content:center; position:relative }
+#side .file:hover { background:#b4e6d9 }
+.file input { position:absolute; opacity:0; width:1px; height:1px }
+#side button { background:transparent; color:#fff; border-color:#5e858d }
+#side button:hover { background:var(--petrol-2); border-color:var(--mint) }
+#side button:disabled { color:#a9c0c5; border-style:dashed }
+#plate { display:grid; grid-template-columns:1rem repeat(12,1fr); gap:3px; font:11px/1 var(--din); color:#b9d0d4; align-items:center; text-align:center }
+#plate i { aspect-ratio:1; border-radius:50%; border:1px solid #48717a }
+#plate button { all:unset; box-sizing:border-box; aspect-ratio:1; border-radius:50%; background:var(--mint); cursor:pointer }
+#plate button.bad { background:var(--amber) }
+#plate button:hover { background:#fff }
+#plate button[aria-pressed=true] { box-shadow:0 0 0 2px var(--petrol),0 0 0 4px #fff }
+#plate button:focus-visible { outline:3px solid var(--amber); outline-offset:3px }
+#list { list-style:none; margin:0 -1rem; padding:0; overflow:auto; flex:1 1 8rem; min-height:6rem }
+#list button { display:grid; grid-template-columns:2.4rem 1fr; gap:0 .5rem; width:100%; text-align:left; border:0; border-radius:0; padding:.5rem 1rem; overflow-wrap:anywhere }
+#list button[aria-current=true] { background:#fff; color:var(--ink) }
+#list span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#list b { font:600 1.15rem/1.3 var(--din); grid-row:span 3 }
+#list small { color:#c3d7da }
+#list .bad small { color:#ffc873 }
+#list [aria-current=true] small { color:var(--dim) }
+#list .bad [aria-current=true] small { color:var(--amber-ink) }
+#list canvas { width:100%; height:6px; margin-top:.3rem; border-radius:3px; background:#2d5f69 }
+#side .row button { flex:1 1 auto; padding-inline:.6rem }
+#status { min-height:1.5em; color:#d9e7e9; font-size:.925rem }
+
+/* work surface */
+main { display:flex; flex-direction:column; min-width:0; min-height:0 }
+#head { display:flex; flex-wrap:wrap; gap:.6rem 1.5rem; align-items:end; justify-content:space-between; padding:1rem 1.25rem .75rem }
+#summary.bad { color:var(--amber-ink) }
+#stage { position:relative; flex:1 1 300px; min-height:300px; margin:0 1.25rem }
+#trace { position:absolute; inset:0; width:100%; height:100%; touch-action:pan-y; cursor:crosshair }
+#bar { padding:.5rem 1.25rem; justify-content:space-between }
+#read { font:600 1.05rem/1.3 var(--din); min-width:16rem; flex:1 1 20rem }
+#panel { border-top:1px solid var(--rule); background:var(--mist); display:flex; flex-direction:column; min-height:0 }
+#tabs { display:flex; flex-wrap:wrap; padding:0 1.25rem; gap:.25rem; background:#fff; border-bottom:1px solid var(--rule) }
+.tab { border:0; border-radius:0; border-bottom:4px solid transparent; font-size:1.05rem; padding:.35rem .8rem }
+.tab[aria-selected=true] { border-bottom-color:var(--teal); font-weight:600 }
+.body { overflow:auto; padding:1rem 1.25rem; min-height:0; flex:1; display:grid; gap:.75rem; align-content:start }
+pre { margin:0; font:15px/1.75 Consolas,ui-monospace,Menlo,monospace }
+#seq span { cursor:pointer }
+#seq span:hover { background:#bfdde2 }
+#seq .low { background:var(--amber-wash); color:var(--amber-ink) }
+#seq .on, #align .on { background:var(--teal); color:#fff }
+#align mark { background:var(--amber); color:var(--ink) }
+table { border-collapse:collapse; font-variant-numeric:tabular-nums }
+th, td { text-align:left; padding:.15rem 1.5rem .15rem 0; white-space:nowrap }
+th { font-weight:600 }
+tbody tr { border-top:1px solid var(--rule) }
+label.pick { display:grid; gap:.2rem; min-width:0 }
+select { max-width:min(100%,26rem) }
+#pair { display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; align-items:end; align-content:start }
+#pairText { flex:1 1 20rem; max-width:34rem }
+#pairRows { flex:1 0 100%; overflow-x:auto }
+
+#work { display:contents }
+/* start screen */
+#start { padding:clamp(1.25rem,5vw,4rem); display:grid; gap:1.5rem; align-content:center; flex:1 }
+#start h2 { font-size:clamp(1.9rem,4.2vw,3.2rem); line-height:1.08; max-width:18ch }
+#start p { font-size:1.1rem }
+#demo { width:100%; height:240px; display:block }
+#hint { position:fixed; inset:0; z-index:2; display:grid; place-items:center; background:rgba(16,56,64,.92); color:#fff; font:600 2rem var(--din); pointer-events:none }
+dialog { border:0; border-radius:6px; padding:1.5rem; max-width:min(44rem,92vw); color:var(--ink) }
+dialog::backdrop { background:rgba(16,56,64,.7) }
+dialog h3 { font:600 1.15rem var(--din); margin:1rem 0 .3rem }
+dialog ul { margin:0; padding-left:1.2rem }
+kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px; padding:0 .35rem; background:var(--mist) }
+
+@media (min-width:900px) {
+  body { display:grid; grid-template-columns:19rem minmax(0,1fr); height:100dvh }
+  #side { height:100dvh; overflow:auto }
+}
+@media (min-width:900px) and (min-height:640px) { main { height:100dvh; overflow:hidden } #panel { flex:0 0 34% } }
+@media (min-width:1700px) { #b2 { grid-template-columns:44rem max-content; gap:.75rem 3rem } }
+@media (max-width:899px) { #list:empty { display:none } #plate { display:none } #list { max-height:17rem; flex:none } #stage { min-height:340px; margin:0 .75rem } #head, #bar, .body { padding-left:.75rem; padding-right:.75rem } #tabs { padding:0 } #read { min-width:0 } .body { max-height:60vh } }
+</style>
+</head>
+<body>
+<aside id="side" data-ta="samples">
+  <h1>Sanger Rebasecaller</h1>
+  <label class="file"><span data-t="choose"></span><input type="file" id="files" accept=".ab1,.abi" multiple></label>
+  <div id="plate" role="group" data-ta="plate"></div>
+  <p id="status" role="status"></p>
+  <ul id="list"></ul>
+  <div class="row" id="batch">
+    <button type="button" id="zip" data-t="zip"></button>
+    <button type="button" id="clear" data-t="clear"></button>
+  </div>
+  <div class="row">
+    <button type="button" id="help" data-t="help"></button>
+    <button type="button" id="lang"></button>
+  </div>
+</aside>
+<main>
+  <section id="start">
+    <h2 data-t="startTitle"></h2>
+    <p data-t="startText"></p>
+    <canvas id="demo" role="img" data-ta="demoLabel"></canvas>
+    <div class="row"><button type="button" id="example" class="act" data-t="example"></button><span class="dim" data-t="privacy"></span></div>
+  </section>
+  <div id="work" hidden>
+    <div id="head">
+      <div><h2 id="name"></h2><p id="summary"></p></div>
+      <div class="row" id="saves">
+        <button type="button" id="ab1" class="act" data-t="saveAb1"></button>
+        <button type="button" id="fasta" data-t="saveFasta"></button>
+        <button type="button" id="copy" data-t="copy"></button>
+      </div>
+    </div>
+    <div id="stage"><canvas id="trace" tabindex="0" role="img" data-ta="traceLabel"></canvas></div>
+    <div id="bar" class="row">
+      <p id="read" role="status"></p>
+      <div class="row" id="check">
+        <button type="button" id="prev" data-t="prev"></button>
+        <button type="button" id="next" data-t="next"></button>
+      </div>
+      <div class="row">
+        <button type="button" id="left" data-ta="left">&lt;</button>
+        <button type="button" id="right" data-ta="right">&gt;</button>
+        <button type="button" id="in" data-ta="zoomIn">+</button>
+        <button type="button" id="out" data-ta="zoomOut">−</button>
+        <button type="button" id="all" data-t="all"></button>
+      </div>
+    </div>
+    <div id="panel">
+      <div id="tabs" role="tablist" data-ta="views">
+        <button type="button" class="tab" role="tab" id="t0" aria-controls="b0"></button>
+        <button type="button" class="tab" role="tab" id="t1" aria-controls="b1"></button>
+        <button type="button" class="tab" role="tab" id="t2" aria-controls="b2"></button>
+      </div>
+      <div class="body" role="tabpanel" id="b0" aria-labelledby="t0" tabindex="0"><pre id="seq"></pre></div>
+      <div class="body" role="tabpanel" id="b1" aria-labelledby="t1" tabindex="0"><p id="diffText"></p><div id="diffs"></div></div>
+      <div class="body" role="tabpanel" id="b2" aria-labelledby="t2" tabindex="0">
+        <div id="pair"><label class="pick" id="with"><span data-t="with"></span><select id="partner"></select></label>
+        <p id="pairText" role="status"></p><div id="pairRows"></div></div><pre id="align"></pre>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="hint" hidden data-t="release"></div>
+<dialog id="about" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle" data-t="aboutTitle"></h2>
+  <h3 data-t="limitsTitle"></h3><ul id="limits"></ul>
+  <h3 data-t="keysTitle"></h3><ul id="keys"></ul>
+  <p class="dim" data-t="privacy" style="margin:1rem 0"></p>
+  <form method="dialog"><button class="act" data-t="close"></button></form>
+</dialog>
+<script src="basecall.js"></script>
+<script src="example.js"></script>
+<script src="text.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
