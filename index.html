@@ -18,7 +18,7 @@ h1, h2, .tab, .num { font-family:var(--din) }
 h1 { font-size:1.45rem; line-height:1.1; margin:0; font-weight:600 }
 h2 { font-size:1.5rem; line-height:1.2; margin:0; font-weight:600; overflow-wrap:anywhere }
 p { margin:0; max-width:70ch }
-button, .file, select { font:inherit; min-height:44px; padding:.35rem .9rem; border:1px solid var(--rule); border-radius:4px; background:#fff; color:var(--ink); cursor:pointer }
+button, .file, select, #find { font:inherit; min-height:44px; padding:.35rem .9rem; border:1px solid var(--rule); border-radius:4px; background:#fff; color:var(--ink); cursor:pointer }
 button:hover, select:hover { background:var(--mist); border-color:var(--teal) }
 button:active { background:#d5e3e5 }
 button:disabled { color:#5d7077; background:var(--mist); border-style:dashed; cursor:not-allowed }
@@ -33,6 +33,8 @@ button:disabled { color:#5d7077; background:var(--mist); border-style:dashed; cu
 #side :focus-visible, #side .file:focus-within { outline-color:var(--amber) }
 #side .file { background:var(--mint); border-color:var(--mint); color:var(--petrol); font-weight:600; display:flex; align-items:center; justify-content:center; position:relative }
 #side .file:hover { background:#b4e6d9 }
+#side .second { background:transparent; color:#fff; border-color:#5e858d; font-weight:400; margin-top:-.5rem }
+#side .second:hover { background:var(--petrol-2); border-color:var(--mint) }
 .file input { position:absolute; opacity:0; width:1px; height:1px }
 #side button { background:transparent; color:#fff; border-color:#5e858d }
 #side button:hover { background:var(--petrol-2); border-color:var(--mint) }
@@ -63,17 +65,30 @@ main { display:flex; flex-direction:column; min-width:0; min-height:0 }
 #summary.bad { color:var(--amber-ink) }
 #stage { position:relative; flex:1 1 300px; min-height:300px; margin:0 1.25rem }
 #trace { position:absolute; inset:0; width:100%; height:100%; touch-action:pan-y; cursor:crosshair }
-#bar { padding:.5rem 1.25rem; justify-content:space-between }
+#second { position:relative; flex:.8 1 110px; min-height:110px; margin:0 1.25rem; border-top:1px solid var(--rule) }
+#mate { position:absolute; inset:0; width:100%; height:100%; touch-action:pan-y; cursor:crosshair }
+#bar { padding:.5rem 1.25rem .25rem; justify-content:space-between }
+#edit { padding:0 1.25rem .5rem; justify-content:space-between }
+#edit button { padding-inline:.65rem }
+#count { min-width:8rem; text-align:center }
+#seen[aria-pressed=true] { background:var(--teal); border-color:var(--teal); color:#fff }
+#bases { display:inline-flex }
+#bases button { min-width:44px; padding:0; font:600 1.15rem var(--din); border-radius:0; margin-left:-1px }
+#bases button:first-child { border-radius:4px 0 0 4px }
+#bases button:last-child { border-radius:0 4px 4px 0 }
+#split { display:none }
 #read { font:600 1.05rem/1.3 var(--din); min-width:16rem; flex:1 1 20rem }
 #panel { border-top:1px solid var(--rule); background:var(--mist); display:flex; flex-direction:column; min-height:0 }
 #tabs { display:flex; flex-wrap:wrap; padding:0 1.25rem; gap:.25rem; background:#fff; border-bottom:1px solid var(--rule) }
 .tab { border:0; border-radius:0; border-bottom:4px solid transparent; font-size:1.05rem; padding:.35rem .8rem }
 .tab[aria-selected=true] { border-bottom-color:var(--teal); font-weight:600 }
-.body { overflow:auto; padding:1rem 1.25rem; min-height:0; flex:1; display:grid; gap:.75rem; align-content:start }
+.body { overflow:auto; padding:1rem 1.25rem; min-height:0; flex:1; display:grid; grid-auto-rows:max-content; gap:.75rem; align-content:start }
 pre { margin:0; font:15px/1.75 Consolas,ui-monospace,Menlo,monospace }
 #seq span { cursor:pointer }
 #seq span:hover { background:#bfdde2 }
 #seq .low { background:var(--amber-wash); color:var(--amber-ink) }
+#seq .mixed { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:3px }
+#seq .hit { background:#cfe3f5; color:var(--ink) }
 #seq .on, #align .on { background:var(--teal); color:#fff }
 #align mark { background:var(--amber); color:var(--ink) }
 table { border-collapse:collapse; font-variant-numeric:tabular-nums }
@@ -85,8 +100,23 @@ select { max-width:min(100%,26rem) }
 #pair { display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; align-items:end; align-content:start }
 #pairText { flex:1 1 20rem; max-width:34rem }
 #pairRows { flex:1 0 100%; overflow-x:auto }
+#tools { gap:.25rem .5rem }
+#tools .check { margin-left:auto }
+#find { width:14rem; cursor:text; font-family:Consolas,ui-monospace,Menlo,monospace }
+#hits { min-width:12rem }
+#refForm { display:grid; align-content:start; gap:.4rem; justify-items:start }
+#ref { font:15px/1.4 Consolas,ui-monospace,Menlo,monospace; width:100%; max-width:60rem; padding:.5rem; border:1px solid #7d949b; border-radius:4px; color:var(--ink); resize:vertical }
+#refRows { overflow-x:auto }
+#refOut { display:grid; gap:.75rem; min-width:0; align-content:start }
+@media (min-width:1100px) { #b3 { grid-template-columns:minmax(16rem,24rem) minmax(0,1fr); gap:1.5rem } }
 
 #work { display:contents }
+#update { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; padding:.6rem 1.25rem; background:var(--amber-wash); border-bottom:1px solid var(--amber) }
+#update p { flex:1 1 18rem }
+a.act { display:inline-flex; align-items:center; min-height:44px; padding:.35rem .9rem; border-radius:4px; text-decoration:none }
+.check { display:flex; align-items:center; gap:.6rem; min-height:44px; cursor:pointer }
+.check input { width:1.2rem; height:1.2rem; accent-color:var(--teal); cursor:pointer }
+
 /* start screen */
 #start { padding:clamp(1.25rem,5vw,4rem); display:grid; gap:1.5rem; align-content:center; flex:1 }
 #start h2 { font-size:clamp(1.9rem,4.2vw,3.2rem); line-height:1.08; max-width:18ch }
@@ -103,21 +133,28 @@ kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px
   body { display:grid; grid-template-columns:19rem minmax(0,1fr); height:100dvh }
   #side { height:100dvh; overflow:auto }
 }
-@media (min-width:900px) and (min-height:640px) { main { height:100dvh; overflow:hidden } #panel { flex:0 0 34% } }
+@media (min-width:900px) and (min-height:640px) {
+  main { height:100dvh; overflow:hidden } #stage { min-height:150px } #panel { flex:0 1 var(--panel,34%); min-height:120px }
+  #split { display:block; flex:none; height:13px; margin-bottom:-7px; cursor:row-resize; touch-action:none; position:relative; z-index:1 }
+  #split::after { content:""; position:absolute; left:50%; top:3px; width:56px; height:5px; margin-left:-28px; border-radius:3px; background:#7d949b }
+  #split:hover::after, #split:focus-visible::after { background:var(--teal) }
+}
 @media (min-width:1700px) { #b2 { grid-template-columns:44rem max-content; gap:.75rem 3rem } }
-@media (max-width:899px) { #list:empty { display:none } #plate { display:none } #list { max-height:17rem; flex:none } #stage { min-height:340px; margin:0 .75rem } #head, #bar, .body { padding-left:.75rem; padding-right:.75rem } #tabs { padding:0 } #read { min-width:0 } .body { max-height:60vh } }
+@media (max-width:899px) { #list:empty { display:none } #plate { display:none } #list { max-height:17rem; flex:none } #stage { min-height:340px; margin:0 .75rem } #second { min-height:200px; margin:0 .75rem } #count { min-width:0; flex:1 0 100%; order:-1; text-align:left } #tools .check { margin-left:0 } #head, #bar, #edit, .body { padding-left:.75rem; padding-right:.75rem } #tabs { padding:0 } #read { min-width:0 } .body { max-height:60vh } }
 </style>
 </head>
 <body>
 <aside id="side" data-ta="samples">
   <h1>Sanger Rebasecaller</h1>
   <label class="file"><span data-t="choose"></span><input type="file" id="files" accept=".ab1,.abi" multiple></label>
+  <label class="file second"><span data-t="folder"></span><input type="file" id="folder" webkitdirectory></label>
   <div id="plate" role="group" data-ta="plate"></div>
   <p id="status" role="status"></p>
   <ul id="list"></ul>
   <div class="row" id="batch">
     <button type="button" id="zip" data-t="zip"></button>
     <button type="button" id="clear" data-t="clear"></button>
+    <button type="button" id="csv" data-t="csv"></button>
   </div>
   <div class="row">
     <button type="button" id="help" data-t="help"></button>
@@ -125,6 +162,11 @@ kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px
   </div>
 </aside>
 <main>
+  <div id="update" role="status" hidden>
+    <p id="updateText"></p>
+    <a id="updateGet" class="act" href="https://github.com/svgbml/sanger-rebasecaller/releases/latest/download/Sanger-Rebasecaller.html" data-t="updateGet"></a>
+    <button type="button" id="updateLater" data-t="updateLater"></button>
+  </div>
   <section id="start">
     <h2 data-t="startTitle"></h2>
     <p data-t="startText"></p>
@@ -138,15 +180,13 @@ kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px
         <button type="button" id="ab1" class="act" data-t="saveAb1"></button>
         <button type="button" id="fasta" data-t="saveFasta"></button>
         <button type="button" id="copy" data-t="copy"></button>
+        <button type="button" id="png" data-t="png"></button>
       </div>
     </div>
     <div id="stage"><canvas id="trace" tabindex="0" role="img" data-ta="traceLabel"></canvas></div>
+    <div id="second" hidden><canvas id="mate" role="img" data-ta="mateLabel"></canvas></div>
     <div id="bar" class="row">
       <p id="read" role="status"></p>
-      <div class="row" id="check">
-        <button type="button" id="prev" data-t="prev"></button>
-        <button type="button" id="next" data-t="next"></button>
-      </div>
       <div class="row">
         <button type="button" id="left" data-ta="left">&lt;</button>
         <button type="button" id="right" data-ta="right">&gt;</button>
@@ -155,17 +195,48 @@ kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px
         <button type="button" id="all" data-t="all"></button>
       </div>
     </div>
+    <div id="edit" class="row">
+      <div class="row" id="check">
+        <button type="button" id="prev" data-t="prev"></button>
+        <span id="count" class="num" role="status"></span>
+        <button type="button" id="next" data-t="next"></button>
+        <button type="button" id="seen" aria-pressed="false" data-t="seen"></button>
+      </div>
+      <div class="row" role="group" data-ta="editLabel">
+        <span id="bases"></span>
+        <button type="button" id="insert" data-t="insert"></button>
+        <button type="button" id="remove" data-t="remove"></button>
+        <button type="button" id="undo" data-t="undo"></button>
+      </div>
+    </div>
+    <div id="split" role="separator" aria-orientation="horizontal" aria-controls="panel" aria-valuemin="15" aria-valuemax="70" tabindex="0" data-ta="split"></div>
     <div id="panel">
       <div id="tabs" role="tablist" data-ta="views">
         <button type="button" class="tab" role="tab" id="t0" aria-controls="b0"></button>
         <button type="button" class="tab" role="tab" id="t1" aria-controls="b1"></button>
         <button type="button" class="tab" role="tab" id="t2" aria-controls="b2"></button>
+        <button type="button" class="tab" role="tab" id="t3" aria-controls="b3"></button>
       </div>
-      <div class="body" role="tabpanel" id="b0" aria-labelledby="t0" tabindex="0"><pre id="seq"></pre></div>
+      <div class="body" role="tabpanel" id="b0" aria-labelledby="t0" tabindex="0">
+        <div class="row" id="tools">
+          <label for="find" data-t="find"></label><input type="text" id="find" autocomplete="off" spellcheck="false">
+          <button type="button" id="hitPrev" data-ta="hitPrev">&lt;</button>
+          <button type="button" id="hitNext" data-ta="hitNext">&gt;</button>
+          <span id="hits" role="status"></span>
+          <label class="check"><input type="checkbox" id="codes"><span data-t="codes"></span></label>
+        </div>
+        <pre id="seq"></pre></div>
       <div class="body" role="tabpanel" id="b1" aria-labelledby="t1" tabindex="0"><p id="diffText"></p><div id="diffs"></div></div>
       <div class="body" role="tabpanel" id="b2" aria-labelledby="t2" tabindex="0">
         <div id="pair"><label class="pick" id="with"><span data-t="with"></span><select id="partner"></select></label>
-        <p id="pairText" role="status"></p><div id="pairRows"></div></div><pre id="align"></pre>
+        <p id="pairText" role="status"></p>
+        <div class="row" id="consensus"><button type="button" id="consFasta" data-t="consFasta"></button><button type="button" id="consCopy" data-t="consCopy"></button></div>
+        <div id="pairRows"></div></div><pre id="align"></pre>
+      </div>
+      <div class="body" role="tabpanel" id="b3" aria-labelledby="t3" tabindex="0">
+        <form id="refForm"><label for="ref" data-t="refLabel"></label><textarea id="ref" rows="3" spellcheck="false" autocomplete="off"></textarea>
+        <button class="act" data-t="refGo"></button></form>
+        <div id="refOut"><p id="refText" role="status"></p><div id="refRows"></div></div>
       </div>
     </div>
   </div>
@@ -175,6 +246,10 @@ kbd { font:600 .95em var(--din); border:1px solid var(--rule); border-radius:3px
   <h2 id="aboutTitle" data-t="aboutTitle"></h2>
   <h3 data-t="limitsTitle"></h3><ul id="limits"></ul>
   <h3 data-t="keysTitle"></h3><ul id="keys"></ul>
+  <h3 data-t="updateTitle"></h3>
+  <p id="version"></p>
+  <label class="check"><input type="checkbox" id="auto"><span data-t="updateAuto"></span></label>
+  <div class="row"><button type="button" id="updateCheck" data-t="updateCheck"></button><span id="updateState" role="status"></span></div>
   <p class="dim" data-t="privacy" style="margin:1rem 0"></p>
   <form method="dialog"><button class="act" data-t="close"></button></form>
 </dialog>

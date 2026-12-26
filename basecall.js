@@ -7,6 +7,7 @@
 globalThis.Sanger = (() => {
   'use strict';
   const COMMENT = 'Basecalls redone outside KB by Sanger Rebasecaller. QV is an estimate, not Phred.';
+  const MIXED = 0.4; // second peak this large, relative to the first, counts as mixed; clean reads have noise up to about 0.35
   const STALE = new Set(['P1AM', 'P1RL', 'P1WD', 'P2AM', 'P2BA', 'P2RL']); // per-peak tables of the old calls
   const latin1 = (u8) => Array.from(u8, (c) => String.fromCharCode(c)).join('');
   const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -205,7 +206,23 @@ globalThis.Sanger = (() => {
     });
     const [a, b] = trim(qual);
     if (b - a < 30) throw fail('short', 'no reliable stretch of at least 30 bases');
-    return { seq: bases.slice(a, b).join(''), qual: qual.slice(a, b), pos: where.slice(a, b), spacing: median(spacing) };
+    const gap = median(spacing), kept = where.slice(a, b), seq = bases.slice(a, b).join('');
+    const second = kept.map((p, i) => (seq[i] === 'N' ? null : secondPeak(sharp, traces, order, p, order.indexOf(seq[i]), Math.round(gap * 0.25))));
+    // Two bases at one position are never a confident call, however clean the peaks look.
+    return { seq, qual: qual.slice(a, b).map((q, i) => (second[i] ? Math.min(q, 15) : q)), pos: kept, spacing: gap, second, checked: Array(b - a).fill(false) };
+  }
+
+  /** The highest peak of another dye under a called peak, when it is large enough to matter. */
+  function secondPeak(sharp, traces, order, p, c, reach) {
+    let best = null;
+    for (let d = 0; d < 4; d++) {
+      if (d === c) continue;
+      for (let x = Math.max(1, p - reach); x <= Math.min(sharp[d].length - 2, p + reach); x++) {
+        const v = sharp[d][x], ratio = Math.min(v / (sharp[c][p] + 1e-9), traces[d][x] / (traces[c][p] + 1e-9)); // filtered and raw signal must agree
+        if (v > sharp[d][x - 1] && v >= sharp[d][x + 1] && ratio >= MIXED && ratio > (best?.ratio || 0)) best = { base: order[d], ratio };
+      }
+    }
+    return best;
   }
 
   // ---------- whole file ----------
@@ -242,9 +259,12 @@ globalThis.Sanger = (() => {
     return writeAbif(file.u8, tags);
   }
 
-  /** Sequence with uncertain bases (Q < 20) in lowercase. */
-  const shown = (call) => [...call.seq].map((b, i) => (call.qual[i] >= 20 ? b : b.toLowerCase())).join('');
-  const fasta = (name, call) => `>${name.trim().replace(/\s+/g, '_')} scans ${call.pos[0]}-${call.pos.at(-1)}; lowercase = uncertain\n${shown(call).replace(/.{60}(?=.)/g, '$&\n')}\n`;
+  /** Uncertain until somebody has looked at it. */
+  const unsure = (call, i) => call.qual[i] < 20 && !call.checked?.[i];
+  /** Sequence with uncertain bases in lowercase. */
+  const shown = (call) => [...call.seq].map((b, i) => (unsure(call, i) ? b.toLowerCase() : b)).join('');
+  const wrap = (s) => s.replace(/.{60}(?=.)/g, '$&\n');
+  const fasta = (name, call) => `>${name.trim().replace(/\s+/g, '_')} scans ${call.pos[0]}-${call.pos.at(-1)}; lowercase = uncertain\n${wrap(shown(call))}\n`;
 
   // ---------- comparisons ----------
 
@@ -266,7 +286,11 @@ globalThis.Sanger = (() => {
     return { same, rows: rows.sort((a, b) => a.pos - b.pos) };
   }
 
-  const PAIR = { A: 'T', C: 'G', G: 'C', T: 'A' };
+  const PAIR = { A: 'T', C: 'G', G: 'C', T: 'A', R: 'Y', Y: 'R', K: 'M', M: 'K', S: 'S', W: 'W', B: 'V', V: 'B', D: 'H', H: 'D' };
+  const IUPAC = { A: 'A', C: 'C', G: 'G', T: 'T', R: 'AG', Y: 'CT', S: 'CG', W: 'AT', K: 'GT', M: 'AC', B: 'CGT', D: 'AGT', H: 'ACT', V: 'ACG', N: 'ACGT' };
+  const codeFor = (a, b) => Object.keys(IUPAC).find((k) => IUPAC[k] === [a, b].sort().join('')) || a;
+  /** The call with mixed positions written as one letter for both bases, such as R for A and G. */
+  const withCodes = (call) => ({ ...call, seq: [...call.seq].map((b, i) => (call.second[i] ? codeFor(b, call.second[i].base) : b)).join('') });
   const revcomp = (s) => [...s].reverse().map((b) => PAIR[b] || 'N').join('');
 
   /** Smith-Waterman; pairs hold indexes into a and b, or null at a gap. */
@@ -306,6 +330,101 @@ globalThis.Sanger = (() => {
     return { reverse, rows, same: rows.filter((r) => r.a === r.b).length };
   }
 
+  /** One sequence from two overlapping reads, in the direction of a. Where they disagree the better call wins. */
+  function consensus(a, b, o) {
+    const n = b.seq.length, turn = (j) => (o.reverse ? n - 1 - j : j), other = (c) => (o.reverse ? PAIR[c] || 'N' : c);
+    const trust = (r, k) => (r.checked?.[k] ? 60 : r.qual[k]); // a base somebody checked beats an unchecked one
+    const fromA = (i) => ({ b: a.seq[i], q: trust(a, i), i, j: null, conflict: false });
+    const fromB = (x) => ({ b: other(b.seq[turn(x)]), q: trust(b, turn(x)), i: null, j: turn(x), conflict: false });
+    const range = (from, to, f) => Array.from({ length: Math.max(0, to - from) }, (_, k) => f(from + k));
+    const first = o.rows[0], last = o.rows.at(-1); // a local alignment starts and ends with a match
+    const leadA = first.i, leadB = turn(first.j), tailA = a.seq.length - 1 - last.i, tailB = n - 1 - turn(last.j);
+    const middle = o.rows.map((r, k) => {
+      const q = (read, key) => { // a missing base is as certain as its least certain neighbour
+        if (r[key] !== null) return trust(read, r[key]);
+        let l = k, h = k;
+        while (o.rows[l][key] === null) l--;
+        while (o.rows[h][key] === null) h++;
+        return Math.min(trust(read, o.rows[l][key]), trust(read, o.rows[h][key]));
+      };
+      const qa = q(a, 'i'), qb = q(b, 'j');
+      const ma = r.i !== null && a.second[r.i] && codeFor(r.a, a.second[r.i].base), mb = r.j !== null && b.second[r.j] && codeFor(r.b, other(b.second[r.j].base));
+      if (ma && ma === mb) return { b: ma, q: Math.max(qa, qb), i: r.i, j: r.j, conflict: false }; // both reads show the same two bases
+      const same = r.a === r.b;
+      const base = same || qa > qb ? r.a : qb > qa ? r.b : r.a === '-' ? r.b : r.b === '-' ? r.a : 'N';
+      return { b: base, q: Math.max(qa, qb), i: r.i, j: r.j, conflict: !same };
+    });
+    const cols = [...(leadA >= leadB ? range(0, leadA, fromA) : range(0, leadB, fromB)), ...middle,
+      ...(tailA >= tailB ? range(last.i + 1, a.seq.length, fromA) : range(turn(last.j) + 1, n, fromB))];
+    const kept = cols.filter((c) => c.b !== '-');
+    return { cols, middle, seq: kept.map((c) => (c.conflict || c.q < 20 ? c.b.toLowerCase() : c.b)).join(''), conflicts: cols.filter((c) => c.conflict).length };
+  }
+
+  // ---------- editing: every change gives a new call, so undo is keeping the old one ----------
+
+  function edit(call, i, action, base) {
+    const next = { ...call, qual: [...call.qual], pos: [...call.pos], second: [...call.second], checked: [...call.checked] }, seq = [...call.seq];
+    const all = [seq, next.qual, next.pos, next.second, next.checked];
+    if (action === 'check') next.checked[i] = !next.checked[i];
+    else if (action === 'delete') all.forEach((x) => x.splice(i, 1));
+    else if (action === 'insert') { // after i, halfway to the next base
+      const at = Math.round((call.pos[i] + (call.pos[i + 1] ?? call.pos[i] + call.spacing)) / 2);
+      [base, 3, at, null, base !== 'N'].forEach((v, k) => all[k].splice(i + 1, 0, v));
+    } else { seq[i] = base; next.second[i] = null; next.checked[i] = true; }
+    next.seq = seq.join('');
+    return next;
+  }
+
+  // ---------- reference and search ----------
+
+  /** First sequence in FASTA or plain text. */
+  function readReference(text) {
+    const lines = text.trim().split(/\r?\n/), name = lines[0]?.startsWith('>') ? lines.shift().slice(1).trim() : '';
+    const stop = lines.findIndex((l) => l.startsWith('>'));
+    const seq = (stop < 0 ? lines : lines.slice(0, stop)).join('').replace(/[\s\d]/g, '').toUpperCase().replace(/U/g, 'T');
+    if (/[^ACGTRYSWKMBDHVN]/.test(seq)) throw fail('badref', 'the reference holds characters that are not bases');
+    if (seq.length < 30) throw fail('shortref', 'the reference is shorter than 30 bases');
+    if (seq.length > 50000) throw fail('longref', 'the reference is longer than 50000 bases');
+    return { name, seq };
+  }
+
+  /** Differences from the reference, on the strand of the reference and counted from its first base. */
+  function variants(ref, call) {
+    const o = overlap({ seq: ref, qual: [] }, call);
+    if (!o) return null;
+    const list = [], { rows } = o, spot = (k) => { while (rows[k].j === null) k--; return rows[k].j; };
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k], j = spot(k), add = (text) => list.push({ text, j, q: Math.min(...rows.slice(k0, k + 1).map((x) => x.qb ?? call.qual[j])) });
+      const k0 = k, run = (key) => { while (rows[k + 1]?.[key] === '-') k++; return k - k0 + 1; };
+      if (r.a === '-') { // written as far right as possible, as in HGVS
+        const len = run('a');
+        let t = rows.slice(k0, k + 1).map((x) => x.b).join(''), n = rows[k0 - 1].i + 1;
+        while (t[0] === ref[n]) { t = t.slice(1) + t[0]; n++; }
+        if (ref.slice(n - len, n) === t) add(len === 1 ? `${n}dup${t}` : `${n - len + 1}_${n}dup`);
+        else add(`${n}_${n + 1}ins${t}`);
+      } else if (r.b === '-') {
+        const len = run('b');
+        let s = r.i;
+        while (s + len < ref.length && ref[s] === ref[s + len]) s++;
+        add(len === 1 ? `${s + 1}del${ref[s]}` : `${s + 1}_${s + len}del`);
+      } else {
+        const second = call.second[r.j]?.base, two = second && (o.reverse ? PAIR[second] : second);
+        if (two && (r.a === r.b || r.a === two)) add(`${r.i + 1}${r.a}=/${r.a === two ? r.b : two}`); // the reference base and another one
+        else if (r.a !== r.b) add(`${r.i + 1}${r.a}>${r.b}`);
+      }
+    }
+    return { list, reverse: o.reverse, same: o.same, length: rows.length, from: rows[0].i + 1, to: rows.at(-1).i + 1 };
+  }
+
+  /** Places of a motif or primer on both strands; IUPAC letters in the query match any of their bases. */
+  function search(seq, query) {
+    const q = query.toUpperCase().replace(/U/g, 'T').replace(/[^A-Z]/g, '');
+    if (!q || [...q].some((c) => !IUPAC[c])) return [];
+    const find = (p, reverse) => [...seq.matchAll(new RegExp(`(?=${[...p].map((c) => `[${IUPAC[c]}]`).join('')})`, 'g'))].map((m) => ({ start: m.index, length: p.length, reverse }));
+    const back = [...q].reverse().map((c) => PAIR[c] || 'N').join('');
+    return [...find(q, false), ...(back === q ? [] : find(back, true))].sort((a, b) => a.start - b.start);
+  }
+
   // ---------- zip (stored, no compression) ----------
 
   function crc32(u8) {
@@ -333,5 +452,5 @@ globalThis.Sanger = (() => {
     return [...parts, ...dir, new Uint8Array(end.buffer)];
   }
 
-  return { open, basecall, save, fasta, shown, compareOld, overlap, revcomp, zip, writeAbif };
+  return { open, basecall, save, fasta, shown, unsure, wrap, withCodes, compareOld, overlap, consensus, edit, readReference, variants, search, revcomp, pair: PAIR, zip, writeAbif };
 })();

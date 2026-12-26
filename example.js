@@ -6,10 +6,14 @@ globalThis.Example = (() => {
   const dna = (n) => Array.from({ length: n }, () => 'ACGT'[Math.floor(random() * 4)]).join('');
 
   /** Evenly spaced peaks with uneven heights, a little noise and one dye blob. */
-  function traces(seq, blobAt = 100) {
+  function traces(seq, blobAt = 100, mixed = {}) { // mixed: index -> second base
     const out = [...'GATC'].map(() => new Float64Array(400 + seq.length * 13).map(() => random() * 15));
     const peak = (y, at, h, w) => { for (let x = Math.max(0, Math.floor(at - 5 * w)); x < Math.min(y.length, at + 5 * w); x++) y[x] += h * Math.exp(-0.5 * ((x - at) / w) ** 2); };
-    [...seq].forEach((b, i) => peak(out['GATC'.indexOf(b)], 200 + i * 13 + random() * 2, 500 + random() * 900, 3.4));
+    [...seq].forEach((b, i) => {
+      const at = 200 + i * 13 + random() * 2, h = 500 + random() * 900;
+      peak(out['GATC'.indexOf(b)], at, h, 3.4);
+      if (mixed[i]) peak(out['GATC'.indexOf(mixed[i])], at, h * 0.7, 3.4);
+    });
     peak(out[3], blobAt, 20000, 20);
     return out.map((y) => Int16Array.from(y));
   }
@@ -31,16 +35,24 @@ globalThis.Example = (() => {
     return Sanger.writeAbif(head, tags);
   }
 
-  /** Forward and reverse of one fragment that differ at one base, and a failed reaction. */
+  const swap = { A: 'G', G: 'A', C: 'T', T: 'C' };
+  /** What the example reads are compared with: one other base and one extra base. */
+  function reference() {
+    seed = 7;
+    const seq = dna(420);
+    return { name: 'voorbeeld', seq: seq.slice(0, 150) + swap[seq[150]] + seq.slice(151, 300) + swap[seq[300]] + seq.slice(300) };
+  }
+
+  /** Forward and reverse of one fragment with a mixed position, that differ at one base, and a failed reaction. */
   function run() {
     seed = 7;
     const seq = dna(420), at = 260, other = seq.slice(0, at) + (seq[at] === 'A' ? 'G' : 'A') + seq.slice(at + 1);
     const noise = [1, 2, 3, 4].map(() => Int16Array.from({ length: 5000 }, () => random() * 60));
     return [
-      { name: 'A1_voorbeeld_fw.ab1', bytes: ab1(traces(seq.slice(0, 340), 330), 'A1') },
-      { name: 'B1_voorbeeld_rv.ab1', bytes: ab1(traces(Sanger.revcomp(other.slice(90)), 280), 'B1') },
+      { name: 'A1_voorbeeld_fw.ab1', bytes: ab1(traces(seq.slice(0, 340), 330, { 200: swap[seq[200]] }), 'A1') },
+      { name: 'B1_voorbeeld_rv.ab1', bytes: ab1(traces(Sanger.revcomp(other.slice(90)), 280, { 219: Sanger.pair[swap[seq[200]]] }), 'B1') },
       { name: 'C1_voorbeeld_mislukt.ab1', bytes: ab1(noise, 'C1') },
     ];
   }
-  return { random, dna, traces, ab1, run };
+  return { random, dna, traces, ab1, run, reference };
 })();

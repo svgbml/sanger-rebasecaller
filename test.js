@@ -4,8 +4,8 @@ const assert = require('node:assert');
 const zlib = require('node:zlib');
 require('./basecall.js');
 require('./example.js');
-const { basecall, open, save, compareOld, overlap, revcomp, zip } = globalThis.Sanger;
-const { random, dna, traces, ab1, run } = globalThis.Example;
+const { basecall, open, save, compareOld, overlap, consensus, edit, readReference, variants, search, shown, withCodes, revcomp, zip } = globalThis.Sanger;
+const { random, dna, traces, ab1, run, reference } = globalThis.Example;
 
 
 test('recovers a known sequence next to a dye blob', () => {
@@ -60,6 +60,88 @@ test('the example run has a pair with one difference and a failed sample', () =>
   const [fw, rv, bad] = run().map((f) => open(f.bytes));
   const a = basecall(fw.traces, fw.order), b = basecall(rv.traces, rv.order), o = overlap(a, b);
   assert.ok(o.reverse);
-  assert.equal(o.rows.length - o.same, 1);
+  assert.equal(consensus(a, b, o).conflicts, 1); // the position that is mixed in both reads is no conflict
   assert.throws(() => basecall(bad.traces, bad.order), (e) => Boolean(e.code));
+});
+
+const plain = (seq, q = 40) => ({ seq, qual: Array(seq.length).fill(q), pos: [...seq].map((_, i) => 100 + 13 * i), spacing: 13, second: Array(seq.length).fill(null), checked: Array(seq.length).fill(false) });
+
+test('mixed peaks are found and never confident', () => {
+  const seq = dna(200), at = 120, two = seq[at] === 'A' ? 'C' : 'A', call = basecall(traces(seq, 100, { [at]: two }), 'GATC');
+  const found = call.second.flatMap((s, i) => (s ? [i] : []));
+  assert.equal(found.length, 1);
+  const i = found[0];
+  assert.deepEqual([call.seq[i], call.second[i].base].sort(), [seq[at], two].sort());
+  assert.ok(call.qual[i] < 20);
+  assert.match(withCodes(call).seq[i], /[RYSWKM]/);
+});
+
+test('consensus covers both reads and the better call wins', () => {
+  const seq = dna(300), a = plain(seq.slice(0, 200)), wrong = seq[150] === 'A' ? 'C' : 'A';
+  a.seq = a.seq.slice(0, 150) + wrong + a.seq.slice(151);
+  a.qual[150] = 12;
+  const b = plain(revcomp(seq.slice(100))), c = consensus(a, b, overlap(a, b));
+  assert.equal(c.seq.toUpperCase(), seq);
+  assert.equal(c.conflicts, 1);
+  assert.equal(c.seq[150], seq[150].toLowerCase());
+  assert.equal(consensus(b, a, overlap(b, a)).seq.toUpperCase(), revcomp(seq));
+  a.checked[150] = true; // somebody looked and kept it
+  assert.equal(consensus(a, b, overlap(a, b)).seq[150], wrong.toLowerCase());
+});
+
+test('a base missing from one read is kept or dropped by quality', () => {
+  const seq = dna(160), a = plain(seq), b = plain(seq.slice(0, 80) + seq.slice(81), 30);
+  assert.equal(consensus(a, b, overlap(a, b)).seq.toUpperCase(), seq);
+  assert.equal(consensus(plain(seq, 25), b, overlap(a, b)).seq.length, 159);
+});
+
+test('edits leave the earlier call untouched', () => {
+  const call = plain('ACGT', 10), swapped = edit(call, 1, 'set', 'T'), longer = edit(call, 1, 'insert', 'N'), shorter = edit(call, 3, 'delete');
+  assert.equal(shown(call), 'acgt');
+  assert.equal(shown(swapped), 'aTgt');
+  assert.equal(longer.seq, 'ACNGT');
+  assert.deepEqual(longer.pos, [100, 113, 120, 126, 139]);
+  assert.equal(shorter.seq, 'ACG');
+  for (const c of [swapped, longer, shorter]) assert.ok([c.qual, c.pos, c.second, c.checked].every((x) => x.length === c.seq.length));
+  assert.equal(shown(edit(call, 0, 'check')), 'Acgt');
+});
+
+test('differences from a reference, on either strand', () => {
+  const left = dna(60), right = dna(60), ref = left + 'GATTTTCAGGC' + right, at = (s) => ref.indexOf(s, 58);
+  const list = (read) => variants(ref, plain(read)).list.map((v) => v.text);
+  const changed = left + 'GATTTTCACGC' + right, p = left.length;
+  assert.deepEqual(list(ref), []);
+  assert.deepEqual(list(changed), [`${p + 9}G>C`]);
+  assert.deepEqual(list(revcomp(changed)), [`${p + 9}G>C`]);
+  assert.deepEqual(list(left + 'GATTTCAGGC' + right), [`${p + 6}delT`]); // last T of the row
+  assert.deepEqual(list(revcomp(left + 'GATTTCAGGC' + right)), [`${p + 6}delT`]);
+  assert.deepEqual(list(left + 'GATTTTTCAGGC' + right), [`${p + 6}dupT`]);
+  assert.deepEqual(list(left + 'GATTTTCGTAGGC' + right), [`${p + 7}_${p + 8}insGT`]);
+  assert.ok(at('GATTTTCAGGC') >= 0);
+  assert.equal(variants(ref, plain(dna(150))), null);
+});
+
+test('reference text is checked', () => {
+  const s = dna(40);
+  assert.deepEqual(readReference(`>my gene\n${s.slice(0, 20)}\n${s.slice(20).toLowerCase()}\n>next\nACGT`), { name: 'my gene', seq: s });
+  assert.throws(() => readReference('ACGT'), { code: 'shortref' });
+  assert.throws(() => readReference('hello world '.repeat(9)), { code: 'badref' });
+});
+
+test('search finds primers on both strands', () => {
+  assert.deepEqual(search('TTGACCATT', 'gacc'), [{ start: 2, length: 4, reverse: false }]);
+  assert.deepEqual(search('TTGACCATT', 'GGTC'), [{ start: 2, length: 4, reverse: true }]);
+  assert.deepEqual(search('TTGACCATT', 'GRC').map((h) => h.start), [2]);
+  assert.equal(search('AAAA', 'AA').length, 3);
+  assert.deepEqual(search('ACGT', 'A1!'), [{ start: 0, length: 1, reverse: false }, { start: 3, length: 1, reverse: true }]);
+  assert.deepEqual(search('ACGT', 'xyz'), []);
+});
+
+test('the example shows every kind of difference', () => {
+  const [fw, rv] = run().map((f) => open(f.bytes)).slice(0, 2).map((f) => basecall(f.traces, f.order)), ref = reference().seq;
+  assert.equal(fw.second.filter(Boolean).length, 1);
+  assert.equal(rv.second.filter(Boolean).length, 1);
+  const clear = (call) => variants(ref, call).list.filter((v) => v.q >= 20 || v.text.includes('/')).map((v) => v.text.replace(/[ACGT]/g, ''));
+  assert.deepEqual(clear(fw), ['151>', '201=/', '301del']);
+  assert.deepEqual(clear(rv), ['151>', '201=/', '261>', '301del']);
 });
