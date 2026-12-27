@@ -1,0 +1,11 @@
+{
+  "build": "node build.js",
+  "page": "dist/Sanger-Rebasecaller.html",
+  "shots": [
+    {
+      "name": "overview",
+      "alt": "Sanger Rebasecaller met het verzonnen voorbeeld: links de plaat met samples, rechts de trace met de opnieuw bepaalde basen",
+      "steps": [{ "click": "#example" }]
+    }
+  ]
+}
