@@ -6,6 +6,10 @@ Het rekent met gewone signaalverwerking, zonder AI. Je bestanden blijven op je e
 
 *English: re-calls the bases in Sanger `.ab1` files from the trace. Runs offline in your browser; use the English button at the bottom left.*
 
+<!-- screenshots:start -->
+<img src="docs/screenshots/overview.png" alt="Sanger Rebasecaller met het verzonnen voorbeeld: links de plaat met samples, rechts de trace met de opnieuw bepaalde basen" width="1200">
+<!-- screenshots:end -->
+
 ## Gebruiken
 
 1. Download `Sanger-Rebasecaller.html` bij [Releases](../../releases/latest).
