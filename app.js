@@ -147,6 +147,7 @@ function render() {
   $('bases').childNodes.forEach((b) => { b.title = b.ariaLabel = t('setTo', { b: b.textContent }); });
   for (const k of ['prev', 'next']) $(k).title = $(k).ariaLabel = t(k + 'Long');
   $('lang').textContent = t('other');
+  feedback($('feedback'), { id: 'sanger-rebasecaller', version: VERSION, lang });
   $('lang').lang = lang === 'nl' ? 'en' : 'nl';
   $('status').textContent = status();
   $('limits').replaceChildren(...TEXT[lang].limits.map((x) => el('li', {}, x)));
